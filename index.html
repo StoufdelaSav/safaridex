@@ -141,6 +141,19 @@ h2.sec{font-family:var(--display);font-size:20px;margin:0 0 12px}
 @media (prefers-reduced-motion:reduce){.intro .fish{animation:rise 1s ease both}.intro .rays,.intro .bub{animation:none;display:none}}
 .sheet .alt,.alt{margin:2px 0 0;font-weight:600;color:var(--ink);opacity:.8}
 .chiprow[hidden]{display:none}
+
+/* ---------- Guide de découverte (première ouverture) ---------- */
+.tour{position:fixed;inset:0;z-index:60}
+.tour .hole{position:fixed;border-radius:14px;box-shadow:0 0 0 9999px rgba(20,14,5,.66);transition:all .35s cubic-bezier(.2,.7,.2,1);pointer-events:none;outline:3px solid var(--ochre);outline-offset:2px}
+.tour .hole.none{left:50%!important;top:45%!important;width:0!important;height:0!important;outline:0}
+.tour .bubble{position:fixed;left:16px;right:16px;max-width:420px;margin:0 auto;background:var(--surface);color:var(--ink);border-radius:18px;padding:18px 18px 14px;box-shadow:var(--shadow);transition:top .35s cubic-bezier(.2,.7,.2,1);display:flex;flex-direction:column;gap:10px}
+.tour .bubble h3{margin:0;font-family:var(--display);font-weight:800;font-size:21px;line-height:1.15}
+.tour .bubble p{margin:0;font-size:15px;line-height:1.45}
+.tour .bubble .who{display:flex;gap:12px;align-items:center}
+.tour .bubble .who img{width:58px;height:auto;flex:none}
+.tour .row{display:flex;align-items:center;gap:8px;margin-top:4px}
+.tour .row .step{font-family:var(--mono);font-size:12px;color:var(--muted);margin-right:auto}
+.tour .row button{min-height:44px}
 .searchrow{display:flex;align-items:center;gap:12px}
 .searchrow input{flex:1;min-width:0;padding:11px 14px;border-radius:12px;border:1px solid var(--line);background:var(--surface);font-size:16px}
 .searchrow span{font-family:var(--mono);font-size:12px;color:var(--muted);white-space:nowrap}
@@ -1379,6 +1392,7 @@ async function renderProfile(){
       <button class="btn ghost" id="trashBtn">Corbeille${TRASH.length?` (${TRASH.length})`:" (vide)"}</button>
     </div>
     <button class="btn ghost" id="introBtn" style="margin-top:6px">Revoir l'intro</button>
+    <button class="btn ghost" id="tourBtn" style="margin-top:6px">Revoir le guide</button>
     <p class="credits">Icônes des animaux : Freepik – <a href="https://www.flaticon.com" target="_blank" rel="noopener">Flaticon</a>. Statuts de conservation : Liste rouge de l'UICN.</p>`;
   $("#avatarBtn").onclick = () => { $("#avatarIn").value=""; $("#avatarIn").click(); };
   document.querySelectorAll("[data-av]").forEach(b => b.onclick = () => { profile.avatarChar = b.dataset.av; dbSaveProfile(); renderProfile(); });
@@ -1389,6 +1403,7 @@ async function renderProfile(){
   $("#importBtn").onclick = () => { $("#importIn").value=""; $("#importIn").click(); };
   $("#trashBtn").onclick = openTrash;
   $("#introBtn").onclick = () => playIntro();
+  $("#tourBtn").onclick = () => playTour();
   try{
     if(navigator.storage?.estimate){ const e = await navigator.storage.estimate(); const p = navigator.storage.persisted ? await navigator.storage.persisted() : false;
       $("#storeInfo").textContent = `${OBS.length} photo${OBS.length>1?"s":""} · ${(e.usage/1048576).toFixed(1).replace(".",",")} Mo utilisés sur ce téléphone${p?" · stockage protégé":""}.`; }
@@ -1895,6 +1910,65 @@ function playIntroCss(){
   });
 }
 
+/* ---------- Guide de découverte ----------
+   Joué une fois, après l'intro et les annonces de badges ; « Revoir le guide » dans le Profil.
+   Chaque étape éclaire un endroit de l'app (sel) et l'explique dans une bulle. */
+const TOUR = [
+  {title:"Bienvenue, naturaliste !", text:"Voici ton carnet pour collectionner les animaux que tu photographies. Petit tour en quelques étapes.", avatar:true},
+  {sel:"#grid .card", tab:"dex", title:"Les espèces à découvrir", text:"Chaque carte est un animal. Touche-en une pour ouvrir sa fiche : taille, poids, habitat, meilleur moment pour l'observer…"},
+  {sel:"#addPhotoHint", tab:"dex", title:"Ajouter une photo", text:"Sur la fiche d'un animal, touche « Ajouter une photo » et choisis-la dans ta galerie. L'animal rejoint ta collection et tu gagnes de l'XP."},
+  {sel:".filters", tab:"dex", title:"Trouver un animal", text:"Cherche un nom, ou filtre par destination, par classe et par rareté. Les plus rares sont les légendaires."},
+  {sel:"header .meter", tab:"dex", title:"Ta progression", text:"Le compteur avance à chaque nouvelle espèce photographiée."},
+  {sel:'nav.tabbar [data-tab="map"]', title:"La carte du monde", text:"Marque les pays que tu as visités. Les destinations en vert ont leur encyclopédie."},
+  {sel:'nav.tabbar [data-tab="col"]', title:"Ta collection et tes badges", text:"Tes photos et une trentaine de badges à débloquer. Touche un badge pour voir les photos qui vont avec."},
+  {sel:'nav.tabbar [data-tab="pro"]', title:"Ton profil", text:"Ton permis, ton avatar… et la sauvegarde. Tes photos restent sur ce téléphone : pense à les sauvegarder de temps en temps."},
+  {title:"À toi de jouer !", text:"Ouvre la fiche d'un animal que tu as déjà photographié et ajoute ta première photo. Bon safari !", avatar:true, last:true}
+];
+function playTour(){
+  if(document.querySelector(".tour")) return;
+  closeSheet(); setTab("dex"); window.scrollTo(0,0);
+  const el = document.createElement("div"); el.className = "tour"; el.setAttribute("role","dialog"); el.setAttribute("aria-modal","true"); el.setAttribute("aria-label","Guide de découverte");
+  el.innerHTML = `<div class="hole none"></div><div class="bubble" aria-live="polite"></div>`;
+  document.body.appendChild(el);
+  const hole = el.querySelector(".hole"), bub = el.querySelector(".bubble");
+  let i = 0, target = null;
+  const place = () => {
+    const vh = window.innerHeight;
+    if(!target){ hole.classList.add("none"); bub.style.top = Math.max(16, (vh - bub.offsetHeight)/2) + "px"; return; }
+    const r = target.getBoundingClientRect(), pad = 6;
+    hole.classList.remove("none");
+    Object.assign(hole.style, {left:(r.left-pad)+"px", top:(r.top-pad)+"px", width:(r.width+pad*2)+"px", height:(r.height+pad*2)+"px"});
+    const below = r.bottom + 18, above = r.top - 18 - bub.offsetHeight;
+    bub.style.top = (below + bub.offsetHeight < vh - 16 ? below : Math.max(16, above)) + "px";
+  };
+  const show = () => {
+    const st = TOUR[i];
+    if(st.tab && tab !== st.tab) setTab(st.tab);
+    target = st.sel ? document.querySelector(st.sel) : null;
+    if(st.sel === "#addPhotoHint") target = document.querySelector("#grid .card");
+    if(target && target.closest("main, .view, section")){ const r = target.getBoundingClientRect();
+      if(r.top < 120 || r.bottom > window.innerHeight - 200) window.scrollBy({top: r.top - 160}); }
+    const av = `avatars/${avChar()}.webp`;
+    bub.innerHTML = `${st.avatar ? `<div class="who"><img src="${av}" alt=""><h3>${st.title}</h3></div>` : `<h3>${st.title}</h3>`}
+      <p>${st.text}</p>
+      <div class="row"><span class="step">${i+1} / ${TOUR.length}</span>
+        ${st.last ? "" : `<button class="btn ghost" type="button" data-t="skip">Passer</button>`}
+        <button class="btn" type="button" data-t="next">${st.last ? "C'est parti !" : i===0 ? "Commencer" : "Suivant"}</button></div>`;
+    requestAnimationFrame(place);
+    bub.querySelector('[data-t="next"]').focus({preventScroll:true});
+  };
+  const end = () => { el.remove(); window.removeEventListener("resize", place); profile.tourDone = Date.now(); dbSaveProfile(); setTab("dex"); window.scrollTo(0,0); };
+  bub.addEventListener("click", e => { const b = e.target.closest("[data-t]"); if(!b) return;
+    if(b.dataset.t === "skip" || TOUR[i].last) end(); else { i++; show(); } });
+  window.addEventListener("resize", place);
+  show();
+}
+/* Lance le guide quand plus aucune annonce de badge n'est à l'écran */
+function tourWhenFree(){
+  if(profile.tourDone) return;
+  const t = setInterval(() => { if(!document.querySelector(".award, .introv, .intro, .scrim")){ clearInterval(t); playTour(); } }, 400);
+}
+
 async function boot(){
   render();
   try{ db = await idbOpen(); }catch(e){ db = null; }
@@ -1926,6 +2000,7 @@ async function boot(){
   render(); updateDot();
   await playIntro();   // l'intro se joue à chaque ouverture de l'app, comme un vrai jeu
   checkBadges();
+  tourWhenFree();      // guide de découverte, une seule fois
 }
 boot();
 </script>
